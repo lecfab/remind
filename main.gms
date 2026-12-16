@@ -1599,6 +1599,20 @@ $setglobal c_SSP_forcing_adjust  forcing_SSP2   !! def = forcing_SSP2  !! regexp
 $setGlobal cm_regiExoPrice  off    !! def = off
 *** cm_regiExoPrice_fromFile "set exogenous co2 tax path for specific regions from another run, require regipol module to be set to regiCarbonPrice (e.g. "PathToGDX.gdx")"
 $setGlobal cm_regiExoPrice_fromFile  off    !! def = off
+*** cm_nash_priceUpdate "algorithm that updates the trade prices between Nash iterations (80_optimization/nash)"
+***   (tatonnement):     each price is corrected in proportion to the surplus on its market; regions face adjustment costs
+***                      and anticipate the price effect of their trade, with hand-tuned factors (default)
+***   (admm):            experimental. Exchange ADMM (Boyd et al. 2011, section 7.3.2), pure GAMS. Same price correction, but
+***                      adjustment costs follow from the price step and are centred so that each region absorbs its share
+***                      of the surplus. No price anticipation and no booster.
+***   (delayedResponse): experimental. As tatonnement, but the R script nashPriceUpdate.R replaces the new prices by estimates
+***                      of the market-clearing prices, fitted to the price and surplus history, where the fit is usable.
+$setGlobal cm_nash_priceUpdate  tatonnement    !! def = tatonnement  !! regexp = tatonnement|admm|delayedResponse
+*** cm_nash_priceAnticip "price anticipation mechanism in the Nash algorithm (80_optimization/nash)"
+***   (on):  regions anticipate the effect of their trade on prices; the mechanism is faded out once markets are nearly cleared (default)
+***   (off): experimental. No price anticipation. Convergence then requires small adjustment costs (criterion costAdjNash).
+***          With cm_nash_priceUpdate = admm, price anticipation is always off, whatever the value of this switch.
+$setGlobal cm_nash_priceAnticip  on    !! def = on  !! regexp = on|off
 *** cm_emiMktTarget "set a budget or year emission target, for all (all) or specific emission markets (ETS, ESD or other), and specific regions (e.g. DEU) or region groups (e.g. EU27)"
 ***   Example on how to use:
 ***     cm_emiMktTarget = '2020.2050.EU27_regi.all.budget.netGHG_noBunkers 72, 2020.2050.DEU.all.year.netGHG_noBunkers 0.1'

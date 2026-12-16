@@ -33,6 +33,8 @@ loop(ttot $ (ttot.val >= 2005),
     pm_Xport0(ttot,regi,trade)  = vm_Xport.l(ttot,regi,trade);
     p80_Mport0(ttot,regi,trade) = vm_Mport.l(ttot,regi,trade);
     p80_netXport0(ttot,regi,trade) = pm_Xport0(ttot,regi,trade) - p80_Mport0(ttot,regi,trade);
+*** admm: no surplus is known before the first iteration, so adjustment costs are centred on the trade pattern from the gdx
+    p80_netXportTarget(ttot,regi,trade) = p80_netXport0(ttot,regi,trade);
 
 *** initialise market volume for different trades; has to match calculation in nash/postsolve
     p80_regiMarketVolume(ttot,regi,"good")  = vm_cons.l(ttot,regi);

@@ -45,6 +45,11 @@ p80_Mport0(tall,all_regi,all_enty)           "Imports in last iteration"
 p80_netXport0(tall,all_regi,all_enty)        "Net exports in last iteration"
 p80_taxrev0(tall,all_regi)                   "vm_taxrev from last iteration"
 
+*** parameters of the alternative price update algorithms (see switch cm_nash_priceUpdate)
+p80_netXportTarget(tall,all_regi,all_enty)   "admm: net exports on which the adjustment costs are centred, i.e. net exports of last iteration minus the regional share of the global surplus"
+p80_pvp_external(ttot,all_enty)              "delayedResponse: prices for the next iteration computed by nashPriceUpdate.R (zero if the script proposes no price)"
+p80_priceUpdateExternal_iter(all_enty,iteration) "delayedResponse: 1 if the price from nashPriceUpdate.R was used for this trade item in this iteration"
+
 
 p80_handle(all_regi)                       "parallel mode handle parameter"
 p80_repy(all_regi,solveinfo80)             "summary report from solver "
@@ -124,8 +129,10 @@ scalars
 *** Denote maximum tolerable deviation from market clearance (goods in M$2017/yr, resources in EJ/yr)
 sm_fadeoutPriceAnticip                     "Helper parameter, describes fadeout of price anticipation during iterations"
 s80_fadeoutPriceAnticipStartingPeriod      "Helper parameter, denotes iteration in which price anticipation fadeout starts"
+s80_priceAnticip                           "1 if the price anticipation mechanism is used, 0 if not (cm_nash_priceAnticip = off or cm_nash_priceUpdate = admm)"
 s80_converged                              "if nash converged, this is 1"
 s80_runInDebug                             "Is 1 if regions stayed infeasible in nash and start in debug mode automatically following the parallel mode" /0/
+s80_priceUpdateScriptError                 "delayedResponse: return code of nashPriceUpdate.R in the current iteration (0 means success)" /0/
 ;
 
 *** specific output formats

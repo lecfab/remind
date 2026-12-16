@@ -33,6 +33,7 @@ convMessage80   "Possible criteria checked to allow convergence"
   cm_implicitPePriceTarget "primary energy price target via implicit tax/subsidy not reached"
   damage                   "damage iteration (temperature and social cost of carbon) not converged"
   DevPriceAnticip          "monetary deviation due to price anticipation above tolerance"
+  costAdjNash              "adjustment costs above tolerance, trade patterns still moving (only without price anticipation)"
   IterationNumber          "minimum number of iterations not reached (needed for coupling with other models)"
 /
 ;

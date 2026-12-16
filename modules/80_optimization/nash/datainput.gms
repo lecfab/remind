@@ -64,7 +64,26 @@ p80_priceElasticity_intertemp("perm") = 0.04;
 s80_converged = 0;
 
 s80_fadeoutPriceAnticipStartingPeriod = 0;
-sm_fadeoutPriceAnticip = 1;
+s80_priceAnticip = 1;
+$ifi "%cm_nash_priceAnticip%" == "off" s80_priceAnticip = 0;
+
+$ifthen.admm "%cm_nash_priceUpdate%" == "admm"
+*' Exchange ADMM (cm_nash_priceUpdate = admm): p80_priceElasticity_yearly is the only tuning parameter per trade item.
+*' It sets both the price step (nash/postsolve) and the adjustment costs (q80_costAdjNash); p80_costAdjNash_factor is not used.
+*' In a convex problem ADMM converges for any positive value. It is fastest when the value is near the inverse of the
+*' long-run slope of the relative surplus with respect to the relative price. The values below are rounded from the
+*' slopes estimated in four SSP2 runs (good 0.3, biomass 0.4, other primary energies 0.9 to 1.6); they are not tested in a run.
+*' The permit market keeps its value from above and its intertemporal price correction, which has no counterpart in ADMM (not tested).
+*' Not suited for 22_subsidizeLearning = globallyOptimal, which uses sm_fadeoutPriceAnticip to limit the change of the subsidy.
+p80_priceElasticity_yearly(tradePe) = 1;
+p80_priceElasticity_yearly("pebiolc") = 2;
+p80_priceElasticity_yearly("good") = 2;
+*' The adjustment costs vanish at convergence, so price anticipation is not needed and is switched off from the start.
+s80_priceAnticip = 0;
+$endif.admm
+
+*' Without price anticipation (s80_priceAnticip = 0), the fade-out factor is zero from the start and stays zero.
+sm_fadeoutPriceAnticip = s80_priceAnticip;
 
 *** Negishi weights, not used in Nash
 pm_w(regi) = 1;

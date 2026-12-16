@@ -15,6 +15,16 @@
 *' Learning-by-doing technologies (teLearn) cause an inter-regional spill-over: every region benefits from the learning
 *' achieved in other regions. To internalise this externality, the module 22_subsidizeLearning implements a subsidy
 *' on the investment cost of learning technologies.
+*'
+*' The algorithm that updates the prices between iterations is selected with the switch cm_nash_priceUpdate:
+*'
+*' * tatonnement (default): each price is corrected in proportion to the surplus on its market. Regions pay adjustment
+*'   costs for deviating from their trade of the previous iteration and anticipate the price effect of their trade.
+*' * admm (experimental): exchange ADMM (Boyd et al. 2011, Distributed Optimization and Statistical Learning via the
+*'   Alternating Direction Method of Multipliers, section 7.3.2). The adjustment costs follow from the price step and are
+*'   centred so that each region absorbs its share of the surplus. No price anticipation.
+*' * delayedResponse (experimental): as tatonnement, but the R script scripts/input/nashPriceUpdate.R replaces the new
+*'   prices by estimates of the market-clearing prices, fitted to the price and surplus history of the last iterations.
 
 *####################### R SECTION START (PHASES) ##############################
 $Ifi "%phase%" == "sets" $include "./modules/80_optimization/nash/sets.gms"

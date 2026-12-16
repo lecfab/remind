@@ -53,15 +53,21 @@ loop(trade $ (not tradeSe(trade)),
   p80_priceCorrect_yearly(ttot,trade,iteration) $ (ttot.val >= 2005) =
     p80_priceElasticity_yearly(trade) * p80_surplus(ttot,trade,iteration) / p80_globMarketVolume(ttot,trade);
 
+*** admm: the price step must be exactly elasticity * surplus / volume to be consistent with q80_costAdjNash, so it is not rescaled
+$ifthen.notAdmm not "%cm_nash_priceUpdate%" == "admm"
   p80_priceCorrect_yearly(ttot,"perm",iteration) $ (ttot.val >= 2005) = p80_priceCorrect_yearly(ttot,"perm",iteration)
     * ((1-sm_fadeoutPriceAnticip) + sm_fadeoutPriceAnticip * sqrt(pm_pvp(ttot,"good") / pm_pvp("2100","good"))) 
     * (sm_fadeoutPriceAnticip + (1-sm_fadeoutPriceAnticip) * (pm_pvp(ttot,"good") / pm_pvp("2040","good")));
   p80_priceCorrect_yearly(ttot,tradePe(trade),iteration) $ (ttot.val >= 2005) = p80_priceCorrect_yearly(ttot,trade,iteration)
     * (sm_fadeoutPriceAnticip + (1-sm_fadeoutPriceAnticip) * (pm_pvp(ttot,trade) / pm_pvp("2050",trade)));
+$endif.notAdmm
 );
 
 
 *' If the surplus remains over several iterations, increase the yearly price correction
+p80_priceCorrect_booster(ttot,trade,iteration) $ (ttot.val >= 2005 and not tradeSe(trade)) = 1; !! default: no boost
+*** admm: no booster, for the same reason as above
+$ifthen.notAdmm not "%cm_nash_priceUpdate%" == "admm"
 loop(ttot $ (ttot.val >= 2005),
   loop(trade $ (tradePe(trade) or sameas(trade,"good")),
     p80_surplusSignCounter(ttot,trade,iteration) = 0; !! initialise counter for how many iterations had the same surplus sign
@@ -79,6 +85,7 @@ loop(ttot $ (ttot.val >= 2005),
     ); !! if surplus is outside tolerance range
   ); !! trade
 ); !! ttot
+$endif.notAdmm
 
 
 *' Prices for the next iterations are obtained from prices of the previous iterations with different corrections.
@@ -86,6 +93,31 @@ loop(ttot $ (ttot.val >= 2005),
 *' To prevent extremely low prices, new prices are at least 5% of the previous price.
 p80_pvp_iter(ttot,trade,iteration+1) $ (ttot.val >= cm_startyear and not tradeSe(trade)) = 
   pm_pvp(ttot,trade) * max(0.05, 1 - p80_priceCorrect_intertemp(trade,iteration) - p80_priceCorrect_yearly(ttot,trade,iteration) * p80_priceCorrect_booster(ttot,trade,iteration));
+
+$ifthen.delayedResponse "%cm_nash_priceUpdate%" == "delayedResponse"
+*' With cm_nash_priceUpdate = delayedResponse, the R script nashPriceUpdate.R estimates from the price and surplus
+*' history of the last iterations how fast and how strongly the surplus of each trade item follows its price,
+*' and from this the market-clearing prices (see the header of the script for the model).
+*' Where the script returns a price, it replaces the price computed above. Where it does not (too few iterations,
+*' an infeasible region, a poor fit, or a failure of the script), the price computed above is kept.
+p80_pvp_external(ttot,trade) = 0;
+execute_unload "nash_state.gdx", p80_pvp_iter, p80_surplus, p80_globMarketVolume, p80_repy_iteration, tradePe, regi, cm_startyear;
+macro_runtimeLog("nashPriceUpdate")
+execute "Rscript nashPriceUpdate.R";
+s80_priceUpdateScriptError = errorlevel;
+macro_runtimeLog("GAMS")
+if(s80_priceUpdateScriptError = 0,
+  execute_load "nash_update.gdx", p80_pvp_external;
+else
+  display "Warning: nashPriceUpdate.R failed in this iteration. Prices from the default update are used.", s80_priceUpdateScriptError;
+);
+*** as above, new prices are at least 5% of the previous price
+p80_pvp_iter(ttot,trade,iteration+1) $ (ttot.val >= cm_startyear and not tradeSe(trade) and p80_pvp_external(ttot,trade) > 0) =
+  max(0.05 * pm_pvp(ttot,trade), p80_pvp_external(ttot,trade));
+p80_priceUpdateExternal_iter(trade,iteration) $ (not tradeSe(trade)) =
+  1 $ (smax(ttot $ (ttot.val >= cm_startyear), p80_pvp_external(ttot,trade)) > 0);
+display p80_priceUpdateExternal_iter;
+$endif.delayedResponse
 
 ***------------------------------------------------------------------------------
 *' #### Output and monitoring
@@ -150,6 +182,13 @@ loop(trade $ (not tradeSe(trade)),
     p80_Mport0(ttot,regi,trade) $ (pm_SolNonInfes(regi) = 0) = vm_Mport.l(ttot,regi,trade) * 1.2; !! when infeasible, increase imports by 20% 
     p80_netXport0(ttot,regi,trade) = pm_Xport0(ttot,regi,trade) - p80_Mport0(ttot,regi,trade);
   );
+*** admm: in the next iteration, each region is asked to absorb a share of the surplus proportional to its market volume.
+*** The surplus is recomputed from p80_netXport0 so that the targets always sum to zero over regions. It equals p80_surplus
+*** unless a region was infeasible (p80_netXport0 of this region then contains the increased imports from above).
+  loop(ttot $ (ttot.val >= cm_startyear),
+    p80_netXportTarget(ttot,regi,trade) = p80_netXport0(ttot,regi,trade)
+      - sum(regi2, p80_netXport0(ttot,regi2,trade)) * p80_regiMarketVolume(ttot,regi,trade) / p80_globMarketVolume(ttot,trade);
+  );
   
 *** Track trade, PE production and fuel extraction over iterations to help diagnose convergence problems
   loop(ttot $ (ttot.val >= 2005),
@@ -182,16 +221,19 @@ p80_defic_sum_rel(iteration) = 100 * p80_defic_sum(iteration) / (p80_intertempMa
 
 
 *** adjust parameters for next iteration 
+*** Only if price anticipation is used (s80_priceAnticip = 1). Otherwise sm_fadeoutPriceAnticip stays at zero.
+if(s80_priceAnticip = 1,
 *** Decide on when to fade out price anticipation terms if markets are reasonably cleared (doing this too early leads to diverging markets)
-if(    smax(tradePe, p80_surplusMax_iter(tradePe,iteration,"2150")) < 0.5
-   and p80_surplusMax_iter("good",iteration,"2150") < 1
-   and p80_surplusMax_iter("perm",iteration,"2150") < 1
-   and s80_fadeoutPriceAnticipStartingPeriod = 0, !! as long as we are not fading out already
-     s80_fadeoutPriceAnticipStartingPeriod = iteration.val;
-);
+  if(    smax(tradePe, p80_surplusMax_iter(tradePe,iteration,"2150")) < 0.5
+     and p80_surplusMax_iter("good",iteration,"2150") < 1
+     and p80_surplusMax_iter("perm",iteration,"2150") < 1
+     and s80_fadeoutPriceAnticipStartingPeriod = 0, !! as long as we are not fading out already
+       s80_fadeoutPriceAnticipStartingPeriod = iteration.val;
+  );
 
-if(s80_fadeoutPriceAnticipStartingPeriod > 0,
-  sm_fadeoutPriceAnticip = 0.7 ** (iteration.val - s80_fadeoutPriceAnticipStartingPeriod + 1);
+  if(s80_fadeoutPriceAnticipStartingPeriod > 0,
+    sm_fadeoutPriceAnticip = 0.7 ** (iteration.val - s80_fadeoutPriceAnticipStartingPeriod + 1);
+  );
 );
 display s80_fadeoutPriceAnticipStartingPeriod, sm_fadeoutPriceAnticip;
 
@@ -253,6 +295,15 @@ if(sm_fadeoutPriceAnticip > cm_maxFadeOutPriceAnticip,
 if(p80_DevPriceAnticipGlobAllMax2100Iter(iteration) > cm_DevPriceAnticip_tolFactor * p80_surplusMaxTolerance("good"),
   s80_converged = 0;                
   p80_messageShow("DevPriceAnticip") = YES;
+);
+
+
+*' criterion "costAdjNash" (only without price anticipation): are the adjustment costs sufficiently small, i.e. did trade patterns stop moving?
+*** Without price anticipation, the criterion above is always met. This one takes its role, with the same threshold.
+if(s80_priceAnticip = 0
+   and smax(t $ (t.val <= 2100), sum(regi, vm_costAdjNash.l(t,regi))) > cm_DevPriceAnticip_tolFactor * p80_surplusMaxTolerance("good"),
+  s80_converged = 0;
+  p80_messageShow("costAdjNash") = YES;
 );
 
 
@@ -446,6 +497,10 @@ loop(convMessage80$(p80_messageShow(convMessage80)),
   if(sameas(convMessage80, "DevPriceAnticip"),
     display "#### 5.) The total monetary value of the price anticipation term times the traded amount are larger than the goods imbalance threshold * 0.1";
     display "#### Check out p80_DevPriceAnticipGlobAllMax2100Iter, which needs to be below 0.1 * the threshold for goods imbalance, p80_surplusMaxTolerance";
+  );
+  if(sameas(convMessage80, "costAdjNash"),
+    display "#### 5c.) Without price anticipation: The adjustment costs vm_costAdjNash are too large, so trade patterns are still moving between iterations.";
+    display "#### The global sum must be below cm_DevPriceAnticip_tolFactor * p80_surplusMaxTolerance for goods in all years until 2100.";
   );
   if(sameas(convMessage80, "anticip"),
     display "#### 5b.) only for checking, not anymore a criterion that stops convergence: The fadeout price anticipation terms are not sufficiently small.";

@@ -42,7 +42,7 @@ q80_budg_intertemp(regi)..
   * ( pm_pvp(ttot,"good") * pm_NXagr(ttot,regi) !! net value agricultural exports
     + vm_capacityTradeBalance(ttot,regi) !! trade balance for 24_trade capacity realisation
     + sum(trade $ (not tradeSe(trade) and not tradeCap(trade)),
-          v80_netXport * pm_pvp(ttot,trade) !! net value of exports
+          v80_netXport(ttot,regi,trade) * pm_pvp(ttot,trade) !! net value of exports
         * (1 + v80_priceAnticipation(ttot,regi,trade)) !! price anticipation effect
       )
     )
@@ -52,13 +52,28 @@ q80_budg_intertemp(regi)..
 *' This cost directly enters the budget equation to penalise deviations from previous iteration.
 *' Formula: cost = factor * price * (trade balance deviation)́^2 / trade volume
 *'               = factor * revenue deviation * reltive trade deviation
+*'
+*' With cm_nash_priceUpdate = admm (exchange ADMM, Boyd et al. 2011, section 7.3.2), two things differ:
+*' 1. The cost is centred on p80_netXportTarget instead of the net exports of the previous iteration: each region
+*'    is asked to absorb its share of the global surplus. At convergence the surplus is zero and both are equal.
+*' 2. The cost factor is not a separate parameter but follows from the price step p80_priceElasticity_yearly.
+*'    The cost is paid in goods, so its value is pm_pvp(ttot,"good") * vm_costAdjNash. For this value to be
+*'      rho / 2 * (deviation)^2   with   rho = p80_priceElasticity_yearly * pm_pvp(ttot,trade) / p80_regiMarketVolume,
+*'    the factor is p80_priceElasticity_yearly / 2 / pm_pvp(ttot,"good"). With this rho and regional surplus shares
+*'    proportional to p80_regiMarketVolume, the ADMM price step is exactly the yearly price correction in nash/postsolve.
 q80_costAdjNash(ttot,regi) $ (ttot.val >= cm_startyear) ..
   vm_costAdjNash(ttot,regi)
   =e=
   sum(trade $ (not tradeSe(trade)),
+$ifthen.admm "%cm_nash_priceUpdate%" == "admm"
+      p80_priceElasticity_yearly(trade) / 2 / (pm_pvp(ttot,"good") + sm_eps)
+    * pm_pvp(ttot,trade)
+    * power(p80_netXportTarget(ttot,regi,trade) - v80_netXport(ttot,regi,trade), 2)
+$else.admm
       p80_costAdjNash_factor(trade)
     * pm_pvp(ttot,trade)
     * power(p80_netXport0(ttot,regi,trade) - v80_netXport(ttot,regi,trade), 2)
+$endif.admm
     / (p80_regiMarketVolume(ttot,regi,trade) + sm_eps)
   );
 
